@@ -1,99 +1,103 @@
--- ===== SERVICES =====
+--------------------------------------------------
+-- TOGGLE
+--------------------------------------------------
+if getgenv().AUTO_WALLCOMBO then
+	getgenv().AUTO_WALLCOMBO = false
+	return
+end
+
+getgenv().AUTO_WALLCOMBO = true
+--------------------------------------------------
+
 local Players = game:GetService("Players")
-local Workspace = game:GetService("Workspace")
-local VirtualInputManager = game:GetService("VirtualInputManager")
-local RunService = game:GetService("RunService")
+local player = Players.LocalPlayer
+local live = workspace:WaitForChild("Live")
 
-local LocalPlayer = Players.LocalPlayer
+local function fireWallCombo()
 
--- ===== TOGGLE =====
-if _G.AUTO_Q_WALL_CONN then
-    _G.AUTO_Q_WALL_CONN:Disconnect()
-    _G.AUTO_Q_WALL_CONN = nil
-    return
+	if not getgenv().AUTO_WALLCOMBO then return end
+
+	local args = {
+		[1] = {
+			["Goal"] = "Wall Combo"
+		}
+	}
+
+	player.Character:WaitForChild("Communicate"):FireServer(unpack(args))
 end
 
--- ===== FUNCIONES =====
+local function setup()
 
--- Obtener objetos objetivo (modelos o partes) del jugador
-local function getTargets()
-    local liveFolder = Workspace:FindFirstChild("Live")
-    if not liveFolder then return {} end
-    local targets = {}
+	if not getgenv().AUTO_WALLCOMBO then return end
 
-    for _, obj in ipairs(liveFolder:GetChildren()) do
-        if obj:IsA("Model") then
-            if obj:FindFirstChild("HumanoidRootPart") and obj.Name ~= LocalPlayer.Name then
-                table.insert(targets, obj)
-            end
-        elseif obj:IsA("BasePart") then
-            table.insert(targets, obj)
-        end
-    end
+	local model = live:WaitForChild(player.Name)
+	local char = player.Character
 
-    return targets
+	while model:GetAttribute("Combo") == nil do
+		model:GetAttributeChangedSignal("Combo"):Wait()
+	end
+
+	local alreadyFired = false
+
+	--------------------------------------------------
+	-- TOOL DETECTION (Consecutive Punches)
+	--------------------------------------------------
+
+	char.ChildAdded:Connect(function(child)
+
+		if not getgenv().AUTO_WALLCOMBO then return end
+		if not child:IsA("Tool") then return end
+		if child.Name ~= "Consecutive Punches" then return end
+
+		task.spawn(function()
+
+			local start = tick()
+
+			while tick() - start < 2 do
+
+				local m1ing = model:FindFirstChild("M1ing")
+				local recentHit = model:FindFirstChild("RecentM1Hit")
+
+				if m1ing and recentHit then
+					fireWallCombo()
+					break
+				end
+
+				task.wait(0.03)
+			end
+
+		end)
+
+	end)
+
+	--------------------------------------------------
+	-- NORMAL WALLCOMBO
+	--------------------------------------------------
+
+	while getgenv().AUTO_WALLCOMBO do
+
+		local combo = model:GetAttribute("Combo")
+		local recentHit = model:FindFirstChild("RecentM1Hit")
+
+		if combo == 5 and recentHit and not alreadyFired then
+			alreadyFired = true
+			task.wait(0.05)
+			fireWallCombo()
+		end
+
+		if combo ~= 5 then
+			alreadyFired = false
+		end
+
+		task.wait(0.03)
+	end
 end
 
--- Obtener modelo del jugador
-local function getMyModel()
-    local liveFolder = Workspace:FindFirstChild("Live")
-    if not liveFolder then return nil end
-    return liveFolder:FindFirstChild(LocalPlayer.Name)
-end
-
--- Simular tecla Q
-local function pressQ()
-    VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.Q, false, game)
-    task.wait(0.1)
-    VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.Q, false, game)
-end
-
--- Detectar pared delante usando "cajón"
-local function isWallAhead()
-    local character = LocalPlayer.Character
-    if not character then return false end
-    local rootPart = character:FindFirstChild("HumanoidRootPart")
-    if not rootPart then return false end
-
-    local boxSize = Vector3.new(3, 4, 5)
-    local boxCFrame = rootPart.CFrame * CFrame.new(0, 0, boxSize.Z/2 + 2)
-
-    local params = OverlapParams.new()
-    params.FilterType = Enum.RaycastFilterType.Blacklist
-    params.FilterDescendantsInstances = {character}
-
-    local parts = Workspace:GetPartBoundsInBox(boxCFrame, boxSize, params)
-
-    for _, part in ipairs(parts) do
-        if part:IsA("BasePart") then
-            return true
-        end
-    end
-
-    return false
-end
-
--- ===== LOOP PRINCIPAL =====
-_G.AUTO_Q_WALL_CONN = RunService.Heartbeat:Connect(function()
-    local myModel = getMyModel()
-    if not myModel then return end
-
-    -- Contar RecentM1Hit
-    local recentM1Hits = 0
-    for _, child in ipairs(myModel:GetChildren()) do
-        if child.Name == "RecentM1Hit" then
-            recentM1Hits += 1
-        end
-    end
-
-    -- Chequear pared y cualquier target (model o part) delante
-    local targets = getTargets()
-    if recentM1Hits == 4 then
-        for _, target in ipairs(targets) do
-            if isWallAhead() then
-                pressQ()
-                break
-            end
-        end
-    end
+player.CharacterAdded:Connect(function()
+	task.wait(1)
+	setup()
 end)
+
+if player.Character then
+	setup()
+end
